@@ -1,0 +1,179 @@
+name: Build Left4Dead1iOS (public build, private data)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 180
+    steps:
+      - name: Checkout public repo (adapted L4D1 source)
+        uses: actions/checkout@v4
+
+      - name: Tools + verify iOS 26 SDK (Metal driver needs it)
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          sdk_major=$(xcrun --sdk iphoneos --show-sdk-version | cut -d. -f1)
+          test "$sdk_major" -ge 26 || { echo "iOS SDK $sdk_major < 26: wrong runner/Xcode"; exit 1; }
+          brew install cmake ninja
+          # xenia-shader-cc --msl/--slang-msl shell out to `xcrun metal` when
+          # building xenia-ui-metal/xenia-gpu-metal. Xcode 26+ ships that as a
+          # downloadable component (official XeniOS CI downloads it explicitly);
+          # only fetch it if this runner does not already have it.
+          if ! xcrun -sdk iphoneos metal --version >/dev/null 2>&1; then
+            for attempt in 1 2 3; do
+              sudo xcodebuild -downloadComponent MetalToolchain && break
+              sleep $((attempt * 30))
+            done
+          fi
+          xcrun -sdk iphoneos metal --version
+
+      - name: Download staged executables from private release asset
+        env:
+          GH_TOKEN: ${{ secrets.STAGED_TOKEN }}
+        run: |
+          gh release download staged-input --repo tikipro7/l4d1-ios-private --pattern 'l4d1-staged.zip' --dir .
+          mkdir -p local
+          unzip -q l4d1-staged.zip -d local
+          ls local/input
+          test -f local/l4d1_manifest.toml && test -d local/templates
+
+      - name: ReXGlue SDK 0.13.1 + codegen (884 files)
+        run: |
+          curl -L -o rexglue.zip https://github.com/rexglue/rexglue-sdk/releases/download/v0.13.1/rexglue-sdk-0.13.1-mac-arm64.zip
+          unzip -q rexglue.zip -d local/rexglue-sdk
+          SDK=$(find local/rexglue-sdk -name rexglue -type f | head -1)
+          chmod +x "$SDK"
+          cd local && "$GITHUB_WORKSPACE/$SDK" codegen l4d1_manifest.toml
+
+      - name: MoltenVK 1.4.2 iOS
+        run: |
+          curl -L -o moltenvk.tar https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-ios.tar
+          mkdir -p local/moltenvk && tar -xf moltenvk.tar -C local/moltenvk
+          find local/moltenvk -name libMoltenVK.a | head
+
+      - name: Build ReXGlue iOS runtime (patched)
+        run: |
+          git clone --branch v0.13.1 --recurse-submodules https://github.com/rexglue/rexglue-sdk.git local/rexglue-source
+          for patch in runtime-patches/*.patch; do git -C local/rexglue-source apply "$PWD/$patch" || exit 1; done
+          moltenvk_ios=$(find "$PWD/local/moltenvk" -name libMoltenVK.a | grep ios | head -1)
+          ios_sdk=$(xcrun --sdk iphoneos --show-sdk-path)
+          cmake -S local/rexglue-source -B local/rexglue-source/out/build/ios-arm64 -G Ninja \
+            -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0 \
+            -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY -DCMAKE_MACOSX_BUNDLE=OFF \
+            -DCMAKE_BUILD_TYPE=Release -DREXGLUE_BUILD_TESTS=OFF -DREXGLUE_ENABLE_TRACY=OFF \
+            -DIconv_IS_BUILT_IN=OFF -DIconv_LIBRARY="$ios_sdk/usr/lib/libiconv.tbd" \
+            -DREXGLUE_IOS_MOLTENVK_LIBRARY="$moltenvk_ios"
+          cmake --build local/rexglue-source/out/build/ios-arm64 --parallel 3 --target \
+            rexapp rexxam rexxbdm rexfilesystem rexapu rexhid rexui rexgpu-xenos-vulkan \
+            rexapu-sdl3 rexhid-sdl3 rexui-sdl3
+
+      - name: Build XeniOS iOS (commit 0761cac)
+        run: |
+          git clone https://github.com/xenios-jp/XeniOS.git local/XeniOS
+          git -C local/XeniOS checkout 0761cac
+          cd local/XeniOS
+          git submodule update --init --depth=1 -j3 \
+            $(grep -oE 'path = .+' .gitmodules | sed 's/path = //' \
+              | grep -Ev '^(third_party/DirectXShaderCompiler|third_party/mesa)$')
+          git submodule update --init --recursive --depth=1 -j3 third_party/wxWidgets
+          ./xenia-build.py slang
+          ./xenia-build.py fetchdata
+          cmake -S . -B build-host -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-host --parallel 3 --target xenia-shader-cc
+          tool="$(find build-host -type f -name xenia-shader-cc -perm -u+x -print -quit)"
+          test -n "$tool"
+          cmake -S . -B ios-release-build -G Ninja \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_SYSROOT=iphoneos \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DXENIA_BUILD_IOS_TRACE_APP=OFF \
+            -DXENIA_IOS_COMPATIBILITY_DATA_DIR="$PWD/build/data_repos/game-compatibility" \
+            -DXENIA_IOS_HOST_SHADER_COMPILER="$PWD/$tool"
+          # xenia-gpu-metal is REQUIRED even though build-ios.sh does not link
+          # libxenia-gpu-metal.a: metal-driver/recompile.py recompiles the
+          # xenia-gpu + xenia-gpu-metal sources, and those sources include
+          # generated headers (shader_cache_version.h, bytecode/metal/*.h)
+          # that only exist after this target (and its shader custom targets)
+          # has been built. Single-config Ninja is also required: it puts the
+          # archives in obj/iOS/ with no Release/ subdir, where build-ios.sh
+          # looks for them (official XeniOS CI uses Ninja Multi-Config).
+          # ORDER MATTERS (race in upstream CMake): xenia-ui-metal's
+          # metal_presenter.mm includes gpu/shaders/bytecode/metal/*.h, which
+          # only xenia-gpu-metal's shader custom targets generate, but
+          # xenia-ui-metal declares no dependency on them. Building all
+          # targets in one parallel invocation can compile the presenter
+          # before apply_gamma_pwl_cs.h exists. Generate the gpu shaders
+          # first, verify the header, then build the libraries.
+          cmake --build ios-release-build --parallel 3 --target \
+            xenia-gpu-metal-metal-shaders xenia-gpu-metal-slang-msl-shaders
+          test -f ios-release-build/generated/xenia/gpu/shaders/bytecode/metal/apply_gamma_pwl_cs.h \
+            || { echo "missing generated apply_gamma_pwl_cs.h"; \
+                 find ios-release-build/generated -name 'apply_gamma*' | head; exit 1; }
+          cmake --build ios-release-build --parallel 3 --target \
+            xenia-gpu xenia-gpu-metal xenia-ui-metal xenia-ui xenia-base \
+            spirv2air airbc mtlb glslang-spirv fmt snappy xxhash zlib-ng
+          ls ios-release-build/obj/iOS/
+          for lib in xenia-ui-metal xenia-ui xenia-base spirv2air airbc mtlb \
+                     glslang-spirv fmt snappy xxhash zlib-ng; do
+            test -f "ios-release-build/obj/iOS/lib$lib.a" || { echo "missing lib$lib.a"; exit 1; }
+          done
+          df -h .
+
+      - name: Build Metal driver
+        run: |
+          SDK="$(dirname "$(find "$PWD/local/rexglue-sdk" -name rexglue -type f | head -1)")/.."
+          # recompile.py hardcodes 12 parallel clang jobs (author's Mac);
+          # the runner has 3 cores / ~7 GB, so cap it to avoid OOM kills.
+          sed -i '' 's/ThreadPoolExecutor(12)/ThreadPoolExecutor(3)/' metal-driver/recompile.py
+          grep -n ThreadPoolExecutor metal-driver/recompile.py
+          # REXGLUE_SOURCE defaults to local/rexglue-source in build-ios.sh,
+          # which is where the runtime step built out/ios-arm64. Use `sh` so a
+          # lost executable bit on upload cannot fail the step.
+          XENIOS_SOURCE="$PWD/local/XeniOS" \
+          XENIOS_BUILD="$PWD/local/XeniOS/ios-release-build" \
+          REXGLUE_SDK="$SDK" \
+            sh metal-driver/build-ios.sh
+          test -f local/xenios-gpu/ios/librexgpu-xenos-metal.dylib
+          ls -lh local/xenios-gpu/ios/librexgpu-xenos-metal.dylib
+
+      - name: Build app
+        run: |
+          # Zombie-hand icon: stored base64 (connector pushes text only);
+          # decode to the PNG actool expects inside AppIcon.xcassets.
+          base64 -D -i AppIcon.xcassets/AppIcon.appiconset/icon-1024.png.b64 \
+            -o AppIcon.xcassets/AppIcon.appiconset/icon-1024.png
+          test -f AppIcon.xcassets/AppIcon.appiconset/icon-1024.png
+          SDK="$(dirname "$(find "$PWD/local/rexglue-sdk" -name rexglue -type f | head -1)")/.."
+          rm -rf local/XeniOS/build-host
+          df -h .
+          cmake -S ios-app -B local/build-ios -G Ninja \
+            -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0 \
+            -DCMAKE_BUILD_TYPE=Release -DREXGLUE_RECOMP_OPTIMIZATION=O2 \
+            -DREXGLUE_SDK="$SDK" -DREXGLUE_IOS_SOURCE="$PWD/local/rexglue-source" \
+            -DL4D1_APP_ICON_ASSETS="$PWD/AppIcon.xcassets" \
+            -DL4D1_METAL_DRIVER="$PWD/local/xenios-gpu/ios/librexgpu-xenos-metal.dylib"
+          cmake --build local/build-ios --parallel 3
+
+      - name: Package unsigned IPA
+        run: |
+          test -d local/build-ios/l4d1.app
+          ls local/build-ios/l4d1.app/Frameworks/
+          mkdir -p Payload
+          cp -R local/build-ios/l4d1.app Payload/
+          zip -qry Left4Dead1iOS-unsigned.ipa Payload
+          ls -lh Left4Dead1iOS-unsigned.ipa
+
+      - name: Upload IPA to private data repo (not public artifact)
+        env:
+          GH_TOKEN: ${{ secrets.STAGED_TOKEN }}
+        run: |
+          gh release view ipa-builds --repo tikipro7/l4d1-ios-private >/dev/null 2>&1 || \
+            gh release create ipa-builds --repo tikipro7/l4d1-ios-private --title 'IPA builds' --notes 'Private IPA builds from public Actions.'
+          gh release upload ipa-builds Left4Dead1iOS-unsigned.ipa --repo tikipro7/l4d1-ios-private --clobber
