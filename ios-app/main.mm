@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <format>
 #include <string>
+#include <system_error>
 #include <tuple>
 #include <vector>
 
@@ -74,6 +75,11 @@ class L4d1App final : public rex::app::TitleApp {
         return linked;
       }
     }
+    // The installer opens cache:\l4dgoty\left4dead\zip0.360.zip before
+    // creating anything; with the folders missing that open fails with
+    // path-not-found. Create them so the installer can write into them.
+    std::error_code ec;
+    std::filesystem::create_directories(root / "cache" / "l4dgoty" / "left4dead", ec);
     REXLOG_INFO("Cache partitions: cache:, cache0: and cache1: mounted under Documents");
     return TitleApp::OnTitleLaunch(title);
   }
