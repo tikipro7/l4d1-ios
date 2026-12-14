@@ -1,0 +1,138 @@
+# BORRADOR L4D1 GOTY - 21 ejecutables: default.xex + 18 bin/ + left4dead/bin/{Client,Server}_360.dll (sin matchmaking en esa carpeta)
+# setjmp/longjmp/function_table_base del L4D1 NO se copiaron: son direcciones de otros binarios, hay que sacarlas de estos.
+template_dir = "templates"
+
+[project]
+name = "l4d1"
+sdk_version = "0.13.1"
+game_root = "input"
+
+[entrypoint]
+file_path = "input/default.xex"
+out_directory_path = "generated/default"
+
+[[modules]]
+file_path = "input/bin/appinstaller_360.dll"
+guest_path = 'game:\\bin\\appinstaller_360.dll'
+project_name = "l4d1_appinstaller"
+out_directory_path = "generated/appinstaller"
+
+[[modules]]
+file_path = "input/bin/datacache_360.dll"
+guest_path = 'game:\\bin\\datacache_360.dll'
+project_name = "l4d1_datacache"
+out_directory_path = "generated/datacache"
+
+[[modules]]
+file_path = "input/bin/engine_360.dll"
+guest_path = 'game:\\bin\\engine_360.dll'
+project_name = "l4d1_engine"
+out_directory_path = "generated/engine"
+
+[[modules]]
+file_path = "input/bin/filesystem_stdio_360.dll"
+guest_path = 'game:\\bin\\filesystem_stdio_360.dll'
+project_name = "l4d1_filesystem_stdio"
+out_directory_path = "generated/filesystem_stdio"
+
+[[modules]]
+file_path = "input/bin/gameui_360.dll"
+guest_path = 'game:\\bin\\gameui_360.dll'
+project_name = "l4d1_gameui"
+out_directory_path = "generated/gameui"
+
+[[modules]]
+file_path = "input/bin/inputsystem_360.dll"
+guest_path = 'game:\\bin\\inputsystem_360.dll'
+project_name = "l4d1_inputsystem"
+out_directory_path = "generated/inputsystem"
+
+[[modules]]
+file_path = "input/bin/launcher_360.dll"
+guest_path = 'game:\\bin\\launcher_360.dll'
+project_name = "l4d1_launcher"
+out_directory_path = "generated/launcher"
+
+[[modules]]
+file_path = "input/bin/materialsystem_360.dll"
+guest_path = 'game:\\bin\\materialsystem_360.dll'
+project_name = "l4d1_materialsystem"
+out_directory_path = "generated/materialsystem"
+
+[[modules]]
+file_path = "input/bin/scenefilecache_360.dll"
+guest_path = 'game:\\bin\\scenefilecache_360.dll'
+project_name = "l4d1_scenefilecache"
+out_directory_path = "generated/scenefilecache"
+
+[[modules]]
+file_path = "input/bin/shaderapidx9_360.dll"
+guest_path = 'game:\\bin\\shaderapidx9_360.dll'
+project_name = "l4d1_shaderapidx9"
+out_directory_path = "generated/shaderapidx9"
+
+[[modules]]
+file_path = "input/bin/soundemittersystem_360.dll"
+guest_path = 'game:\\bin\\soundemittersystem_360.dll'
+project_name = "l4d1_soundemittersystem"
+out_directory_path = "generated/soundemittersystem"
+
+[[modules]]
+file_path = "input/bin/stdshader_dx9_360.dll"
+guest_path = 'game:\\bin\\stdshader_dx9_360.dll'
+project_name = "l4d1_stdshader_dx9"
+out_directory_path = "generated/stdshader_dx9"
+
+[[modules]]
+file_path = "input/bin/studiorender_360.dll"
+guest_path = 'game:\\bin\\studiorender_360.dll'
+project_name = "l4d1_studiorender"
+out_directory_path = "generated/studiorender"
+
+[[modules]]
+file_path = "input/bin/tier0_360.dll"
+guest_path = 'game:\\bin\\tier0_360.dll'
+project_name = "l4d1_tier0"
+out_directory_path = "generated/tier0"
+
+[[modules]]
+file_path = "input/bin/vgui2_360.dll"
+guest_path = 'game:\\bin\\vgui2_360.dll'
+project_name = "l4d1_vgui2"
+out_directory_path = "generated/vgui2"
+
+[[modules]]
+file_path = "input/bin/vguimatsurface_360.dll"
+guest_path = 'game:\\bin\\vguimatsurface_360.dll'
+project_name = "l4d1_vguimatsurface"
+out_directory_path = "generated/vguimatsurface"
+
+[[modules]]
+file_path = "input/bin/vphysics_360.dll"
+guest_path = 'game:\\bin\\vphysics_360.dll'
+project_name = "l4d1_vphysics"
+out_directory_path = "generated/vphysics"
+
+[[modules]]
+file_path = "input/bin/vstdlib_360.dll"
+guest_path = 'game:\\bin\\vstdlib_360.dll'
+project_name = "l4d1_vstdlib"
+out_directory_path = "generated/vstdlib"
+
+[[modules]]
+file_path = "input/left4dead/bin/client_360.dll"
+guest_path = 'game:\\left4dead\\bin\\client_360.dll'
+project_name = "l4d1_client"
+out_directory_path = "generated/client"
+
+[[modules]]
+file_path = "input/left4dead/bin/server_360.dll"
+guest_path = 'game:\\left4dead\\bin\\server_360.dll'
+project_name = "l4d1_server"
+out_directory_path = "generated/server"
+
+# left4dead/bin solo traia Client/Server: sin matchmaking_360.dll (a diferencia de L4D1), por confirmar en runtime.
+# Rutas en minúsculas como L4D2: el nombre de la dylib recompilada sale del nombre del DLL
+# (l4d1_AppInstaller_360) y no coincidía con el target CMake l4d1_appinstaller_360 en iOS.
+# AppInstaller agregado 2026-12-14: el primer arranque lo carga (entry 0x8AA0FD60) y crasheaba sin el.
+# vxbdm_360.dll no esta en el disco y sigue sin el, igual que en L4D2.
