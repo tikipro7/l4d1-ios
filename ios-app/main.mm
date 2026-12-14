@@ -4,12 +4,16 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
 #include <format>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include <rex/app/title_app.h>
 #include <rex/apu/audio_system.h>
+#include <rex/filesystem/file_system.h>
+#include <rex/filesystem/mount.h>
 #include <rex/logging/log_category.h>
 #include <rex/ui/ui_system.h>
 
@@ -38,6 +42,39 @@ class L4d1App final : public rex::app::TitleApp {
     for (const std::string& line : g_shader_store_seeding) {
       REXLOG_INFO("Shader store: {}", line);
     }
+    // The GOTY AppInstaller installs its content under cache:\l4dgoty and
+    // the title dies when that open fails. No cache: link exists until the
+    // guest mounts the utility drive itself, and that guest mount code
+    // never completes against the runtime's raw Cache0/Cache1 null files
+    // (reads and writes transfer 0 bytes), so cache: stayed unmounted.
+    // Pre-register writable cache partitions as host folders, the way
+    // Xenia's mount_cache does, before the guest starts.
+    NSURL* documents = [[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory
+                                                            inDomains:NSUserDomainMask].firstObject;
+    const char* path = documents.fileSystemRepresentation;
+    if (!path) {
+      REXLOG_ERROR("Cache partitions: no Documents directory");
+      return TitleApp::OnTitleLaunch(title);
+    }
+    const std::filesystem::path root(path);
+    auto& file_system = title.GetFileSystem();
+    for (const auto& [device, link, folder] : {std::tuple{"\\CACHE0", "cache0:", "cache0"},
+                                               std::tuple{"\\CACHE1", "cache1:", "cache1"},
+                                               std::tuple{"\\CACHE", "cache:", "cache"}}) {
+      if (auto mounted = file_system.Mount({device, rex::filesystem::ProviderType::kHostDirectory,
+                                            root / folder, rex::filesystem::MountFlags::kWritable,
+                                            {}});
+          !mounted) {
+        REXLOG_ERROR("Cache partitions: mounting {} failed: {}", device,
+                     mounted.error().message);
+        return mounted;
+      }
+      if (auto linked = file_system.Link(link, device); !linked) {
+        REXLOG_ERROR("Cache partitions: linking {} failed: {}", link, linked.error().message);
+        return linked;
+      }
+    }
+    REXLOG_INFO("Cache partitions: cache:, cache0: and cache1: mounted under Documents");
     return TitleApp::OnTitleLaunch(title);
   }
 };
