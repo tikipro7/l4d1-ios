@@ -1,0 +1,26 @@
+diff --git a/src/xam/user_profile.cpp b/src/xam/user_profile.cpp
+--- a/src/xam/user_profile.cpp
++++ b/src/xam/user_profile.cpp
+@@ -9,6 +9,7 @@
+  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
+  */
+ 
++#include <cstdlib>
+ #include <sstream>
+ 
+ #include <format>
+@@ -21,7 +22,13 @@ namespace rex::xam {
+ UserProfile::UserProfile() {
+   // A title rejects any XUID with bits 54 or 55 set (mask 0x00C0000000000000).
+   xuid_ = 0xB13EBABEBABEBABE;
+-  name_ = "User";
++  // Host app may set a display name (Settings profile name); the guest
++  // truncates gamertags to 16 characters anyway.
++  const char* profile_name = std::getenv("REX_PROFILE_NAME");
++  name_ = (profile_name && *profile_name) ? profile_name : "User";
++  if (name_.size() > 16) {
++    name_.resize(16);
++  }
+ 
+   // XPROFILE_GAMER_YAXIS_INVERSION
+   AddSetting(std::make_unique<Int32Setting>(0x10040002, 0));

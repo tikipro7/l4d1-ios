@@ -5,6 +5,7 @@
 #include "../renderer_options.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <span>
 #include <string_view>
 
@@ -68,6 +69,12 @@ const Choice* SavedChoice(const GraphicsOption& option) {
 }  // namespace
 
 void AppendGraphicsPreferences(std::vector<std::string>& arguments) {
+  // Profile display name for the runtime patch (0018-profile-name.patch);
+  // read when the guest profile is created, so it applies next launch.
+  NSString* profileName = [NSUserDefaults.standardUserDefaults stringForKey:@"Profile.Name"];
+  if (profileName.length) {
+    setenv("REX_PROFILE_NAME", profileName.UTF8String, 1);
+  }
   for (const GraphicsOption& option : kGraphicsOptions) {
     if (const Choice* choice = SavedChoice(option)) {
       arguments.emplace_back(std::string("--") + option.setting + "=" + choice->value);
@@ -195,6 +202,34 @@ UIView* CreateGameSettingsPanel(BOOL showHUD, void (^setHUDVisible)(BOOL), void 
   ]];
 
   auto& registry = rex::GetSettingsRegistry();
+  UITextField* profileField = [UITextField new];
+  profileField.text = [NSUserDefaults.standardUserDefaults stringForKey:@"Profile.Name"];
+  profileField.placeholder = @"User";
+  profileField.textAlignment = NSTextAlignmentRight;
+  profileField.autocorrectionType = UITextAutocorrectionTypeNo;
+  profileField.returnKeyType = UIReturnKeyDone;
+  [profileField.widthAnchor constraintEqualToConstant:150].active = YES;
+  void (^saveProfileName)(void) = ^{
+    NSString* name = [profileField.text
+        stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (name.length > 16) {
+      name = [name substringToIndex:16];
+      profileField.text = name;
+    }
+    if (name.length) {
+      [NSUserDefaults.standardUserDefaults setObject:name forKey:@"Profile.Name"];
+    } else {
+      [NSUserDefaults.standardUserDefaults removeObjectForKey:@"Profile.Name"];
+    }
+  };
+  [profileField addAction:[UIAction actionWithHandler:^(UIAction*) { saveProfileName(); }]
+         forControlEvents:UIControlEventEditingDidEnd];
+  [profileField addAction:[UIAction actionWithHandler:^(UIAction* action) {
+    saveProfileName();
+    [(UITextField*)action.sender resignFirstResponder];
+  }] forControlEvents:UIControlEventPrimaryActionTriggered];
+  AddSettingRow(rows, @"Profile Name (Next Launch)", profileField);
+
   for (const GraphicsOption& option : kGraphicsOptions) {
     const auto setting = registry.Find(option.setting);
     if (!setting) {
