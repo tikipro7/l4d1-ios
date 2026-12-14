@@ -88,6 +88,52 @@ class L4d1App final : public rex::app::TitleApp {
     // cache: is the cache1 folder now, so create them there.
     std::error_code ec;
     std::filesystem::create_directories(root / "cache1" / "l4dgoty" / "left4dead", ec);
+    // With cache: resolving (log 2026-12-14 16:49: kept host cache link,
+    // zip0/version probes now plain not-found), the title still dies
+    // silently right after the install thread starts, before engine
+    // loads: the filesystem XboxInstaller copies
+    // d:\left4dead\zip0.360.zip into cache:\l4dgoty\left4dead\ and that
+    // copy never completes here. Pre-seed the installed content from the
+    // extracted disc in Documents/game instead, hard-linked so it costs
+    // no extra space, so the installer sees it already installed and
+    // skips the copy. A partial file from a failed copy is replaced when
+    // its size differs from the source.
+    const auto seed = [](const std::filesystem::path& source,
+                         const std::filesystem::path& dest, const char* label) {
+      std::error_code sec;
+      if (!std::filesystem::is_regular_file(source, sec)) {
+        REXLOG_INFO("Cache seed: {} source missing, installer will copy", label);
+        return;
+      }
+      const auto source_size = std::filesystem::file_size(source, sec);
+      if (sec) {
+        REXLOG_ERROR("Cache seed: {} source size failed: {}", label, sec.message());
+        return;
+      }
+      sec.clear();
+      if (std::filesystem::is_regular_file(dest, sec) &&
+          std::filesystem::file_size(dest, sec) == source_size && !sec) {
+        REXLOG_INFO("Cache seed: {} already installed ({} bytes)", label, source_size);
+        return;
+      }
+      sec.clear();
+      std::filesystem::remove(dest, sec);
+      sec.clear();
+      std::filesystem::create_hard_link(source, dest, sec);
+      if (sec) {
+        sec.clear();
+        std::filesystem::copy_file(source, dest, sec);
+      }
+      if (sec) {
+        REXLOG_ERROR("Cache seed: {} failed: {}", label, sec.message());
+      } else {
+        REXLOG_INFO("Cache seed: {} seeded ({} bytes)", label, source_size);
+      }
+    };
+    seed(root / "game" / "left4dead" / "zip0.360.zip",
+         root / "cache1" / "l4dgoty" / "left4dead" / "zip0.360.zip", "zip0.360.zip");
+    seed(root / "game" / "version.xtx", root / "cache1" / "l4dgoty" / "version.txt",
+         "version.txt");
     REXLOG_INFO(
         "Cache partitions: cache: and cache1: -> Documents/cache1, cache0: -> Documents/cache0");
     return TitleApp::OnTitleLaunch(title);
