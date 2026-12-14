@@ -1,5 +1,6 @@
 # BORRADOR L4D1 GOTY - 21 ejecutables: default.xex + 18 bin/ + left4dead/bin/{Client,Server}_360.dll (sin matchmaking en esa carpeta)
-# setjmp/longjmp/function_table_base del L4D1 NO se copiaron: son direcciones de otros binarios, hay que sacarlas de estos.
+# setjmp/longjmp sacados de los binarios L4D1 GOTY (patron save/restore CRT, 2026-12-14).
+# function_table_base: ningun modulo lo necesita por ahora (huecos >= 0x12FE00 al siguiente modulo).
 template_dir = "templates"
 
 [project]
@@ -28,6 +29,11 @@ file_path = "input/bin/engine_360.dll"
 guest_path = 'game:\\bin\\engine_360.dll'
 project_name = "l4d1_engine"
 out_directory_path = "generated/engine"
+# The module's own CRT setjmp/longjmp (found by register save/restore pattern
+# in the L4D1 GOTY binaries; setjmp is the CRT thunk callers bl to, +0x14 before
+# the save body, same convention as the L4D2 manifest).
+setjmp_address = 0x8670F6E0
+longjmp_address = 0x8670F3C0
 
 [[modules]]
 file_path = "input/bin/filesystem_stdio_360.dll"
@@ -70,6 +76,11 @@ file_path = "input/bin/shaderapidx9_360.dll"
 guest_path = 'game:\\bin\\shaderapidx9_360.dll'
 project_name = "l4d1_shaderapidx9"
 out_directory_path = "generated/shaderapidx9"
+# The module's own CRT setjmp/longjmp (found by register save/restore pattern
+# in the L4D1 GOTY binaries; setjmp is the CRT thunk callers bl to, +0x14 before
+# the save body, same convention as the L4D2 manifest).
+setjmp_address = 0x84DE3250
+longjmp_address = 0x84DE2F30
 
 [[modules]]
 file_path = "input/bin/soundemittersystem_360.dll"
@@ -112,6 +123,11 @@ file_path = "input/bin/vphysics_360.dll"
 guest_path = 'game:\\bin\\vphysics_360.dll'
 project_name = "l4d1_vphysics"
 out_directory_path = "generated/vphysics"
+# The module's own CRT setjmp/longjmp (found by register save/restore pattern
+# in the L4D1 GOTY binaries; setjmp is the CRT thunk callers bl to, +0x14 before
+# the save body, same convention as the L4D2 manifest).
+setjmp_address = 0x822D6CE0
+longjmp_address = 0x822D6FB0
 
 [[modules]]
 file_path = "input/bin/vstdlib_360.dll"
