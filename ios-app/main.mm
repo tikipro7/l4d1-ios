@@ -49,7 +49,11 @@ class L4d1App final : public rex::app::TitleApp {
     // never completes against the runtime's raw Cache0/Cache1 null files
     // (reads and writes transfer 0 bytes), so cache: stayed unmounted.
     // Pre-register writable cache partitions as host folders, the way
-    // Xenia's mount_cache does, before the guest starts.
+    // Xenia's mount_cache does, before the guest starts. The installer
+    // links cache: to \Device\cache1 (log 2026-12-14 16:13), so mount the
+    // partitions under those exact device names and point cache: at
+    // cache1: cache:\, cache1:\ and \Device\cache1\ are then one folder,
+    // instead of cache: and cache1: being different folders.
     NSURL* documents = [[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory
                                                             inDomains:NSUserDomainMask].firstObject;
     const char* path = documents.fileSystemRepresentation;
@@ -59,9 +63,8 @@ class L4d1App final : public rex::app::TitleApp {
     }
     const std::filesystem::path root(path);
     auto& file_system = title.GetFileSystem();
-    for (const auto& [device, link, folder] : {std::tuple{"\\CACHE0", "cache0:", "cache0"},
-                                               std::tuple{"\\CACHE1", "cache1:", "cache1"},
-                                               std::tuple{"\\CACHE", "cache:", "cache"}}) {
+    for (const auto& [device, folder] :
+         {std::tuple{"\\Device\\cache0", "cache0"}, std::tuple{"\\Device\\cache1", "cache1"}}) {
       if (auto mounted = file_system.Mount({device, rex::filesystem::ProviderType::kHostDirectory,
                                             root / folder, rex::filesystem::MountFlags::kWritable,
                                             {}});
@@ -70,6 +73,10 @@ class L4d1App final : public rex::app::TitleApp {
                      mounted.error().message);
         return mounted;
       }
+    }
+    for (const auto& [link, device] :
+         {std::tuple{"cache0:", "\\Device\\cache0"}, std::tuple{"cache1:", "\\Device\\cache1"},
+          std::tuple{"cache:", "\\Device\\cache1"}}) {
       if (auto linked = file_system.Link(link, device); !linked) {
         REXLOG_ERROR("Cache partitions: linking {} failed: {}", link, linked.error().message);
         return linked;
@@ -78,9 +85,11 @@ class L4d1App final : public rex::app::TitleApp {
     // The installer opens cache:\l4dgoty\left4dead\zip0.360.zip before
     // creating anything; with the folders missing that open fails with
     // path-not-found. Create them so the installer can write into them.
+    // cache: is the cache1 folder now, so create them there.
     std::error_code ec;
-    std::filesystem::create_directories(root / "cache" / "l4dgoty" / "left4dead", ec);
-    REXLOG_INFO("Cache partitions: cache:, cache0: and cache1: mounted under Documents");
+    std::filesystem::create_directories(root / "cache1" / "l4dgoty" / "left4dead", ec);
+    REXLOG_INFO(
+        "Cache partitions: cache: and cache1: -> Documents/cache1, cache0: -> Documents/cache0");
     return TitleApp::OnTitleLaunch(title);
   }
 };

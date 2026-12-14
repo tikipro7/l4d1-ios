@@ -1,29 +1,39 @@
 diff --git a/src/kernel/xboxkrnl/xboxkrnl_ob.cpp b/src/kernel/xboxkrnl/xboxkrnl_ob.cpp
-index 817a8f2..74d432a 100644
+index 817a8f2..8ba5085 100644
 --- a/src/kernel/xboxkrnl/xboxkrnl_ob.cpp
 +++ b/src/kernel/xboxkrnl/xboxkrnl_ob.cpp
-@@ -211,6 +211,7 @@ u32 ObCreateSymbolicLink_entry(GuestPtrT<X_ANSI_STRING> path_ptr,
+@@ -211,6 +211,20 @@ u32 ObCreateSymbolicLink_entry(GuestPtrT<X_ANSI_STRING> path_ptr,
      path = path.substr(4);
    }
  
++  // The host pre-mounts cache:/cache0:/cache1: as writable folders, with
++  // cache: pointing at the cache1 partition. The GOTY installer creates
++  // cache: -> \Device\cache1, probes it, then deletes the link; letting
++  // either call through would move cache: onto the raw utility-drive
++  // partition, which transfers 0 bytes, and the title then dies opening
++  // cache:\. Keep the host links and report success so the title carries
++  // on. Log it as kept, not as created/deleted, so the log is unambiguous.
++  if (rex::string::utf8_equal_case(path, "cache:") ||
++      rex::string::utf8_equal_case(path, "cache0:") ||
++      rex::string::utf8_equal_case(path, "cache1:")) {
++    REXKRNL_INFO("ObCreateSymbolicLink '{}' -> '{}': kept host cache link", path, target);
++    return X_STATUS_SUCCESS;
++  }
 +  REXKRNL_INFO("ObCreateSymbolicLink '{}' -> '{}'", path, target);
    if (auto linked = kernel::GetCurrentState().GetFileSystem()->Link(path, target);
        !linked && filesystem::CodeOf(linked.error()) != filesystem::FileSystemError::kExists) {
      return X_STATUS_UNSUCCESSFUL;
-@@ -225,6 +226,16 @@ u32 ObDeleteSymbolicLink_entry(GuestPtrT<X_ANSI_STRING> path_ptr) {
+@@ -225,6 +239,13 @@ u32 ObDeleteSymbolicLink_entry(GuestPtrT<X_ANSI_STRING> path_ptr) {
    if (rex::string::utf8_starts_with(path, u8"\\??\\")) {
      path = path.substr(4);
    }
-+  REXKRNL_INFO("ObDeleteSymbolicLink '{}'", path);
-+  // The host pre-mounts cache:/cache0:/cache1: as writable folders. A title
-+  // that deletes and recreates the link points it at the raw utility-drive
-+  // partition, which transfers 0 bytes, and then dies opening cache:\.
-+  // Keep the host link; report success so the title carries on.
 +  if (rex::string::utf8_equal_case(path, "cache:") ||
 +      rex::string::utf8_equal_case(path, "cache0:") ||
 +      rex::string::utf8_equal_case(path, "cache1:")) {
++    REXKRNL_INFO("ObDeleteSymbolicLink '{}': kept host cache link", path);
 +    return X_STATUS_SUCCESS;
 +  }
++  REXKRNL_INFO("ObDeleteSymbolicLink '{}'", path);
    if (!kernel::GetCurrentState().GetFileSystem()->Unlink(path)) {
      return X_STATUS_UNSUCCESSFUL;
    }
