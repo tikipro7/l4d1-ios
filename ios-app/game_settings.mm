@@ -25,6 +25,8 @@ struct GraphicsOption {
   bool restart;
 };
 
+// Xbox 360 language ids: 1 = English, 5 = Spanish.
+constexpr Choice kLanguage[] = {{"English", "1"}, {"Español", "5"}};
 constexpr Choice kResolution[] = {{"1×", "1"}, {"2×", "2"}};
 constexpr Choice kAntialiasing[] = {{"Off", "none"}, {"FXAA", "fxaa"}};
 constexpr Choice kFrameRate[] = {{"Unlimited", "0"}, {"30 FPS", "30"}, {"60 FPS", "60"}};
@@ -35,6 +37,7 @@ constexpr Choice kCommandBatching[] = {{"Off", "true"}, {"On", "false"}};
 constexpr Choice kDisplayDensity[] = {{"Reduced", "false"}, {"Native", "true"}};
 constexpr Choice kGammaTarget[] = {{"sRGB", "false"}, {"16-bit", "true"}};
 constexpr GraphicsOption kGraphicsOptions[] = {
+    {"Language / Idioma (Next Launch)", "kernel.user_language", nullptr, kLanguage, true},
     {"Frame Rate Limit", "gpu.frame_limit", nullptr, kFrameRate, false},
     {"GPU Readback", "gpu.xenos.readback_resolve", nullptr, kReadback, false},
     {"Texture Fetch Compatibility", "gpu.xenos.allow_invalid_fetch_constants", nullptr,
