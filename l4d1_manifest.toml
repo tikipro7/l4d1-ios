@@ -82,6 +82,15 @@ out_directory_path = "generated/shaderapidx9"
 setjmp_address = 0x84DE3250
 longjmp_address = 0x84DE2F30
 
+# sub_84CCCCF0 jump table at bctr 0x84CCCD84: index r11 = r5 + 1, table at
+# 0x84CCCD88 has 5 entries (r5 = -1, 0, 1, 2, 3). Automatic bounds scan
+# matched an unrelated cmplwi r11,0 before r11 is reassigned and generated
+# only case 0, so r5 = 0 hit __builtin_trap (SIGTRAP on device).
+[[modules.switch_tables]]
+address = 0x84CCCD84
+register = 11
+labels = [0x84CCCD9C, 0x84CCCDA4, 0x84CCCF38, 0x84CCCF38, 0x84CCCF38]
+
 [[modules]]
 file_path = "input/bin/soundemittersystem_360.dll"
 guest_path = 'game:\\bin\\soundemittersystem_360.dll'
