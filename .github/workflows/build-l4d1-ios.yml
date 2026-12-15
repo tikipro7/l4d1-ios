@@ -95,6 +95,14 @@ jobs:
         run: |
           git clone https://github.com/xenios-jp/XeniOS.git local/XeniOS
           git -C local/XeniOS checkout 0761cac
+          # Mirror runtime-patches/0012 in Metal: presenter refuses to paint
+          # and the command processor waits in EndCommandBuffer while
+          # rex_host_gpu_paused is set (app inactive), so returning to the
+          # game does not freeze on GPU work submitted from the background.
+          python3 xenios-patches/apply-0012-metal-pause.py local/XeniOS
+          grep -n rex_host_gpu_paused \
+            local/XeniOS/src/xenia/ui/metal/metal_presenter.mm \
+            local/XeniOS/src/xenia/gpu/metal/metal_command_processor.cc
           cd local/XeniOS
           git submodule update --init --depth=1 -j3 \
             $(grep -oE 'path = .+' .gitmodules | sed 's/path = //' \
