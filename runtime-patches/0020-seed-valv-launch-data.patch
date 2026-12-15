@@ -1,5 +1,5 @@
 diff --git a/src/xam/xam_info.cpp b/src/xam/xam_info.cpp
-index d5bf7f7..b19cc47 100644
+index d5bf7f7..3e8c54a 100644
 --- a/src/xam/xam_info.cpp
 +++ b/src/xam/xam_info.cpp
 @@ -37,6 +37,7 @@
@@ -10,23 +10,28 @@ index d5bf7f7..b19cc47 100644
  #include <cstring>
  #include <ctime>
  #include <format>
-@@ -243,6 +244,45 @@ u32 XamGetExecutionId_entry(MappedU32 info_ptr) {
+@@ -243,11 +244,73 @@ u32 XamGetExecutionId_entry(MappedU32 info_ptr) {
    return kernel::X_STATUS_SUCCESS;
  }
  
 +namespace {
 +
 +// Left 4 Dead GOTY (Title 45410830) decides in default.xex between
-+// launcher_360.dll and AppInstaller_360.dll from the VALV launch data:
-+// flags bit 0 skips the -installer command-line parse (launcher), flags
-+// bit 2 without bit 4 forces the installer. With no launch data the
-+// title lands in the AppInstaller phase, which installs to cache: and
-+// then relaunches the title; the relaunch ends the title here and the
-+// next launch starts the installer again, so the game never loads.
-+// When the host asks (REX_SEED_VALV_LAUNCH_DATA=1, set by the L4D1 app),
-+// seed launch data with flags bit 0 so default.xex goes straight to
-+// the launcher, the way a relaunch after a finished install would.
-+// Guest-set launch data is never overridden.
++// launcher_360.dll and AppInstaller_360.dll from the VALV launch data.
++// Disassembly of the GOTY default.xex (launcher_main, fn 0x82010710):
++// the reader (0x82010120) calls XamLoaderGetLaunchDataSize and rejects
++// any size > 0x3fc before reading, then requires magic 'VALV' at +0x00
++// and version 1 at +0x04. The command line pointer/size come from
++// +0x40/+0x3c; without them it falls back to ExLoadedCommandLine and,
++// unless that contains "\"default.xex\"", forces the installer.
++// Flags live at +0x08: bit 0 skips the -installer command-line parse,
++// bit 2 (0x4) without bit 4 (0x10) forces the installer. The first
++// seed used 0x400 bytes, so the title rejected it unread and still
++// landed in AppInstaller (device log 2026-12-14 18:42). Seed exactly
++// 0x3fc bytes mirroring the title's own defaults (init fn 0x82010000:
++// -1 fields, bytes 1/2/3 at +0x21..0x23) plus flags=1 and the default
++// command line, when the host asks (REX_SEED_VALV_LAUNCH_DATA=1, set
++// by the L4D1 app). Guest-set launch data is never overridden.
 +void SeedValvLaunchData(XAMLoaderState& loader_data) {
 +  if (loader_data.launch_data_present) {
 +    return;
@@ -35,7 +40,7 @@ index d5bf7f7..b19cc47 100644
 +  if (!seed || std::strcmp(seed, "1") != 0) {
 +    return;
 +  }
-+  loader_data.launch_data.assign(0x400, 0);
++  loader_data.launch_data.assign(0x3fc, 0);
 +  auto put_be32 = [&loader_data](size_t offset, u32 value) {
 +    loader_data.launch_data[offset] = static_cast<u8>(value >> 24);
 +    loader_data.launch_data[offset + 1] = static_cast<u8>(value >> 16);
@@ -45,10 +50,18 @@ index d5bf7f7..b19cc47 100644
 +  put_be32(0x00, 0x56414C56);  // 'VALV'
 +  put_be32(0x04, 1);           // launch data version
 +  put_be32(0x08, 1);           // flags: bit 0, skip installer
-+  // +0x3c (command-line size) stays 0 so the title falls back to
-+  // ExLoadedCommandLine for -game/-share parsing.
++  for (size_t offset : {0x0c, 0x10, 0x14, 0x18, 0x1c, 0x30}) {
++    put_be32(offset, 0xffffffff);  // title's own -1 defaults
++  }
++  loader_data.launch_data[0x21] = 1;
++  loader_data.launch_data[0x22] = 2;
++  loader_data.launch_data[0x23] = 3;
++  const char* command_line = "default.xex -dvd";
++  const size_t command_line_size = std::strlen(command_line) + 1;
++  put_be32(0x3c, static_cast<u32>(command_line_size));
++  std::memcpy(loader_data.launch_data.data() + 0x40, command_line, command_line_size);
 +  loader_data.launch_data_present = true;
-+  REXXAM_INFO("Seeded VALV launch data (flags=1, skip installer)");
++  REXXAM_INFO("Seeded VALV launch data (size=0x3fc, flags=1, skip installer)");
 +}
 +
 +}  // namespace
@@ -56,7 +69,22 @@ index d5bf7f7..b19cc47 100644
  u32 XamLoaderSetLaunchData_entry(MappedVoid data, u32 size) {
    auto& loader_data = CurrentXAM().GetLoaderState();
    loader_data.launch_data_present = size ? true : false;
-@@ -257,6 +297,7 @@ u32 XamLoaderGetLaunchDataSize_entry(MappedU32 size_ptr) {
+   loader_data.launch_data.resize(size);
+   std::memcpy(loader_data.launch_data.data(), data, size);
++  // Diagnostic for the L4D1 GOTY installer loop: if the title relaunches
++  // itself it sets its own launch data first; log size and the first
++  // big-endian dword (magic) so the next device log shows what it chose.
++  u32 magic = 0;
++  if (size >= 4) {
++    const auto* bytes = loader_data.launch_data.data();
++    magic = (static_cast<u32>(bytes[0]) << 24) | (static_cast<u32>(bytes[1]) << 16) |
++            (static_cast<u32>(bytes[2]) << 8) | static_cast<u32>(bytes[3]);
++  }
++  REXXAM_INFO("Guest set launch data (size={}, magic=0x{:08x})", size, magic);
+   return 0;
+ }
+ 
+@@ -257,6 +320,7 @@ u32 XamLoaderGetLaunchDataSize_entry(MappedU32 size_ptr) {
    }
  
    auto& loader_data = CurrentXAM().GetLoaderState();
@@ -64,7 +92,7 @@ index d5bf7f7..b19cc47 100644
    if (!loader_data.launch_data_present) {
      *size_ptr = 0;
      return kernel::X_ERROR_NOT_FOUND;
-@@ -268,6 +309,7 @@ u32 XamLoaderGetLaunchDataSize_entry(MappedU32 size_ptr) {
+@@ -268,6 +332,7 @@ u32 XamLoaderGetLaunchDataSize_entry(MappedU32 size_ptr) {
  
  u32 XamLoaderGetLaunchData_entry(MappedVoid buffer_ptr, u32 buffer_size) {
    auto& loader_data = CurrentXAM().GetLoaderState();
