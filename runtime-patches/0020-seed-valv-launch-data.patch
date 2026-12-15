@@ -1,0 +1,74 @@
+diff --git a/src/xam/xam_info.cpp b/src/xam/xam_info.cpp
+index d5bf7f7..b19cc47 100644
+--- a/src/xam/xam_info.cpp
++++ b/src/xam/xam_info.cpp
+@@ -37,6 +37,7 @@
+ #include <windows.h>
+ #endif
+ 
++#include <cstdlib>
+ #include <cstring>
+ #include <ctime>
+ #include <format>
+@@ -243,6 +244,45 @@ u32 XamGetExecutionId_entry(MappedU32 info_ptr) {
+   return kernel::X_STATUS_SUCCESS;
+ }
+ 
++namespace {
++
++// Left 4 Dead GOTY (Title 45410830) decides in default.xex between
++// launcher_360.dll and AppInstaller_360.dll from the VALV launch data:
++// flags bit 0 skips the -installer command-line parse (launcher), flags
++// bit 2 without bit 4 forces the installer. With no launch data the
++// title lands in the AppInstaller phase, which installs to cache: and
++// then relaunches the title; the relaunch ends the title here and the
++// next launch starts the installer again, so the game never loads.
++// When the host asks (REX_SEED_VALV_LAUNCH_DATA=1, set by the L4D1 app),
++// seed launch data with flags bit 0 so default.xex goes straight to
++// the launcher, the way a relaunch after a finished install would.
++// Guest-set launch data is never overridden.
++void SeedValvLaunchData(XAMLoaderState& loader_data) {
++  if (loader_data.launch_data_present) {
++    return;
++  }
++  const char* seed = std::getenv("REX_SEED_VALV_LAUNCH_DATA");
++  if (!seed || std::strcmp(seed, "1") != 0) {
++    return;
++  }
++  loader_data.launch_data.assign(0x400, 0);
++  auto put_be32 = [&loader_data](size_t offset, u32 value) {
++    loader_data.launch_data[offset] = static_cast<u8>(value >> 24);
++    loader_data.launch_data[offset + 1] = static_cast<u8>(value >> 16);
++    loader_data.launch_data[offset + 2] = static_cast<u8>(value >> 8);
++    loader_data.launch_data[offset + 3] = static_cast<u8>(value);
++  };
++  put_be32(0x00, 0x56414C56);  // 'VALV'
++  put_be32(0x04, 1);           // launch data version
++  put_be32(0x08, 1);           // flags: bit 0, skip installer
++  // +0x3c (command-line size) stays 0 so the title falls back to
++  // ExLoadedCommandLine for -game/-share parsing.
++  loader_data.launch_data_present = true;
++  REXXAM_INFO("Seeded VALV launch data (flags=1, skip installer)");
++}
++
++}  // namespace
++
+ u32 XamLoaderSetLaunchData_entry(MappedVoid data, u32 size) {
+   auto& loader_data = CurrentXAM().GetLoaderState();
+   loader_data.launch_data_present = size ? true : false;
+@@ -257,6 +297,7 @@ u32 XamLoaderGetLaunchDataSize_entry(MappedU32 size_ptr) {
+   }
+ 
+   auto& loader_data = CurrentXAM().GetLoaderState();
++  SeedValvLaunchData(loader_data);
+   if (!loader_data.launch_data_present) {
+     *size_ptr = 0;
+     return kernel::X_ERROR_NOT_FOUND;
+@@ -268,6 +309,7 @@ u32 XamLoaderGetLaunchDataSize_entry(MappedU32 size_ptr) {
+ 
+ u32 XamLoaderGetLaunchData_entry(MappedVoid buffer_ptr, u32 buffer_size) {
+   auto& loader_data = CurrentXAM().GetLoaderState();
++  SeedValvLaunchData(loader_data);
+   if (!loader_data.launch_data_present) {
+     return kernel::X_ERROR_NOT_FOUND;
+   }

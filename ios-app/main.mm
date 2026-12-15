@@ -209,6 +209,13 @@ int main(int argc, char** argv) {
                                     std::chrono::steady_clock::now() - start)
                                     .count()));
     }
+    // GOTY default.xex picks AppInstaller_360.dll unless the VALV launch
+    // data says the install already happened (flags bit 0); the installer
+    // phase then relaunches the title, which ends it here, so the game
+    // never loads. The content is already seeded into cache: above, so
+    // ask the runtime (patch 0020) to seed that launch data and go
+    // straight to launcher_360.dll.
+    setenv("REX_SEED_VALV_LAUNCH_DATA", "1", 1);
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     L4d1App game;
     if (game.Init(rex::CLIArgList::Parse(settings))) {
