@@ -162,7 +162,19 @@ void AppendGraphicsDriver(std::vector<std::string>& settings) {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+// LiveContainer build (L4D1_LIVECONTAINER, SDL_MAIN_HANDLED): the executable
+// exports its own main and hands control to SDL through SDL_RunApp, instead of
+// relying on libSDL3's main setting up forward_argc/forward_argv before
+// UIApplicationMain. LiveContainer dlopens the guest executable and jumps to
+// its entry point inside the host process; with SDL's main living in a dylib,
+// postFinishLaunch reached SDL_main with that setup disturbed and the first
+// std::string appends aborted (POINTER_BEING_FREED_WAS_NOT_ALLOCATED, proven
+// on the Left 4 Dead 2 LiveContainer build, which this mirrors). The normal
+// build keeps SDL's main: SDL_main.h renames the wrapper below to SDL_main.
+int L4d1Main(int argc, char** argv) {
+#ifdef L4D1_LIVECONTAINER
+  NSLog(@"L4D1-LC: main entered, argc=%d", argc);
+#endif
   @autoreleasepool {
     NSURL* documents = [[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory
                                                             inDomains:NSUserDomainMask].firstObject;
@@ -198,9 +210,24 @@ int main(int argc, char** argv) {
     };
     AppendGraphicsDriver(settings);
     AppendGraphicsPreferences(settings);
+#ifdef L4D1_LIVECONTAINER
+    // argv here belongs to the LiveContainer host process, not to this app:
+    // never feed it into the title settings.
+    (void)argv;
+    NSLog(@"L4D1-LC: settings built (%lu), root=%s", (unsigned long)settings.size(),
+          root.c_str());
+#else
     for (int i = 1; i < argc; ++i) {
       settings.emplace_back(argv[i]);
     }
+#endif
+#ifdef L4D1_LIVECONTAINER
+    // Skip shader-store seeding on this build: it walks the bundle and the
+    // caches before anything is on screen, and the driver records its own
+    // store while playing. One less early path to disturb the launch.
+    g_shader_store_seeding.push_back("seeding skipped (LiveContainer build)");
+    NSLog(@"L4D1-LC: seeding skipped, initializing");
+#else
     {
       const auto start = std::chrono::steady_clock::now();
       g_shader_store_seeding = shader_store::SeedFromBundle();
@@ -209,6 +236,7 @@ int main(int argc, char** argv) {
                                     std::chrono::steady_clock::now() - start)
                                     .count()));
     }
+#endif
     // GOTY default.xex picks AppInstaller_360.dll unless the VALV launch
     // data says the install already happened (flags bit 0); the installer
     // phase then relaunches the title, which ends it here, so the game
@@ -217,8 +245,18 @@ int main(int argc, char** argv) {
     // straight to launcher_360.dll.
     setenv("REX_SEED_VALV_LAUNCH_DATA", "1", 1);
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+#ifdef L4D1_LIVECONTAINER
+    NSLog(@"L4D1-LC: constructing app (ConfigureShaders string append)");
+#endif
     L4d1App game;
-    if (game.Init(rex::CLIArgList::Parse(settings))) {
+#ifdef L4D1_LIVECONTAINER
+    NSLog(@"L4D1-LC: app constructed");
+#endif
+    const bool initialized = static_cast<bool>(game.Init(rex::CLIArgList::Parse(settings)));
+#ifdef L4D1_LIVECONTAINER
+    NSLog(@"L4D1-LC: Init returned %d", initialized ? 1 : 0);
+#endif
+    if (initialized) {
       GameOverlay* overlay = nil;
       if (const auto window = game.GetUI().GetNativeWindow();
           window && window->type == rex::NativeWindow::Type::kUIKit) {
@@ -253,4 +291,12 @@ int main(int argc, char** argv) {
     }
     return game.Shutdown();
   }
+}
+
+int main(int argc, char** argv) {
+#ifdef L4D1_LIVECONTAINER
+  return SDL_RunApp(argc, argv, L4d1Main, nullptr);
+#else
+  return L4d1Main(argc, argv);
+#endif
 }

@@ -53,6 +53,12 @@ target_include_directories(l4d1 PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/.."
   "${REXGLUE_IOS_SOURCE}/thirdparty/sdl3/include")
 target_compile_definitions(l4d1 PRIVATE REX_PHYSICAL_OFFSET_IN_CODE=1)
+option(L4D1_LIVECONTAINER "Build for running as a LiveContainer guest app" OFF)
+if (L4D1_LIVECONTAINER)
+  # SDL_MAIN_HANDLED must be defined before main.mm includes SDL_main.h so the
+  # executable keeps its own main (see L4d1Main in main.mm).
+  target_compile_definitions(l4d1 PRIVATE L4D1_LIVECONTAINER=1 SDL_MAIN_HANDLED=1)
+endif ()
 target_compile_options(l4d1 PRIVATE -fexperimental-library -fno-char8_t -fobjc-arc)
 target_link_libraries(l4d1 PRIVATE l4d1_ios_cpu
   "-framework Foundation" "-framework UIKit" "-framework CoreGraphics"
