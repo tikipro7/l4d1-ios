@@ -56,9 +56,17 @@ jobs:
           chmod +x "$SDK"
           cd local
           set -o pipefail
-          "$GITHUB_WORKSPACE/$SDK" codegen l4d1_manifest.toml 2>&1 | tee codegen.log
+          # --log-level=debug is REQUIRED for the greps below: the SDK prints
+          # "Loaded manual switch table" via REXCG_DEBUG, which the default
+          # info level suppresses. Without it codegen succeeds, the tables
+          # DO enter, and the grep still fails the step (run #17).
+          "$GITHUB_WORKSPACE/$SDK" --log-level=debug codegen l4d1_manifest.toml 2>&1 | tee codegen.log
           grep -F 'Loaded manual switch table at 0x84CCCD84 with 5 labels' codegen.log
           grep -F 'Loaded manual switch table at 0x8653F3AC with 4 labels' codegen.log
+          # Belt and braces, independent of log wording: the generated code
+          # must contain the previously missing switch cases.
+          grep -rq 'goto loc_84CCCDA4;' generated/shaderapidx9/
+          grep -rq 'goto loc_8653F720;' generated/engine/
 
       - name: MoltenVK 1.4.2 iOS
         run: |
