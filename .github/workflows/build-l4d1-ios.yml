@@ -1,4 +1,4 @@
-name: Build Left4Dead1iOS LiveContainer (public build, private data)
+name: Build Left4Dead1iOS (public build, private data)
 on:
   workflow_dispatch:
 permissions:
@@ -78,19 +78,6 @@ jobs:
         run: |
           git clone --branch v0.13.1 --recurse-submodules https://github.com/rexglue/rexglue-sdk.git local/rexglue-source
           for patch in runtime-patches/*.patch; do git -C local/rexglue-source apply "$PWD/$patch" || exit 1; done
-          # LiveContainer v2 (same fix that made Left 4 Dead 2 run inside
-          # LiveContainer): disable the ReXGlue host-allocator stub in every
-          # runtime dylib. The stub replaces operator new/delete with
-          # header-offset blocks; inside LiveContainer the guest is dlopened
-          # into a host whose libc++ is already bound to the system
-          # allocator, so guest allocation and libc++ free mismatch and abort
-          # with POINTER_BEING_FREED_WAS_NOT_ALLOCATED. Emptying the stub
-          # makes every guest binary use the system allocator. The normal
-          # workflow keeps the stub.
-          stub=local/rexglue-source/cmake/rexglue_host_alloc_stub.cpp
-          test -f "$stub" || { echo "host alloc stub not found at $stub"; exit 1; }
-          printf '// Disabled for LiveContainer build: system allocator everywhere.\n' > "$stub"
-          grep -c "operator new" "$stub" || true
           moltenvk_ios=$(find "$PWD/local/moltenvk" -name libMoltenVK.a | grep ios | head -1)
           ios_sdk=$(xcrun --sdk iphoneos --show-sdk-path)
           cmake -S local/rexglue-source -B local/rexglue-source/out/build/ios-arm64 -G Ninja \
@@ -198,8 +185,6 @@ jobs:
             -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0 \
             -DCMAKE_BUILD_TYPE=Release -DREXGLUE_RECOMP_OPTIMIZATION=O2 \
             -DREXGLUE_SDK="$SDK" -DREXGLUE_IOS_SOURCE="$PWD/local/rexglue-source" \
-            -DL4D1_LIVECONTAINER=ON \
-            -DL4D1_BUNDLE_IDENTIFIER=org.l4d1recomp.ios.livecontainer \
             -DL4D1_APP_ICON_ASSETS="$PWD/AppIcon.xcassets" \
             -DL4D1_METAL_DRIVER="$PWD/local/xenios-gpu/ios/librexgpu-xenos-metal.dylib"
           cmake --build local/build-ios --parallel 3
@@ -210,8 +195,8 @@ jobs:
           ls local/build-ios/l4d1.app/Frameworks/
           mkdir -p Payload
           cp -R local/build-ios/l4d1.app Payload/
-          zip -qry Left4Dead1iOS-LiveContainer-unsigned.ipa Payload
-          ls -lh Left4Dead1iOS-LiveContainer-unsigned.ipa
+          zip -qry Left4Dead1iOS-unsigned.ipa Payload
+          ls -lh Left4Dead1iOS-unsigned.ipa
 
       - name: Upload IPA to private data repo (not public artifact)
         env:
@@ -219,4 +204,4 @@ jobs:
         run: |
           gh release view ipa-builds --repo tikipro7/l4d1-ios-private >/dev/null 2>&1 || \
             gh release create ipa-builds --repo tikipro7/l4d1-ios-private --title 'IPA builds' --notes 'Private IPA builds from public Actions.'
-          gh release upload ipa-builds Left4Dead1iOS-LiveContainer-unsigned.ipa --repo tikipro7/l4d1-ios-private --clobber
+          gh release upload ipa-builds Left4Dead1iOS-unsigned.ipa --repo tikipro7/l4d1-ios-private --clobber
