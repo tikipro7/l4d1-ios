@@ -35,6 +35,18 @@ out_directory_path = "generated/engine"
 setjmp_address = 0x8670F6E0
 longjmp_address = 0x8670F3C0
 
+# sub_8653F260 jump table at bctr 0x8653F3AC: index r11 is 0 (mr r11,r28
+# with r28 = 0), 1 or 2 (cntlzw/rlwinm & 1, then + 1), or 3 (li r11,3).
+# The table at 0x8653F3B0 has exactly 4 entries; the next word at
+# 0x8653F3C0 is already code (lbz r11,4(r30), the case 3 target).
+# Automatic bounds scan matched an unrelated cmplwi r11,0 at 0x8653F380
+# before r11 is reassigned and generated only case 0, so cases 1-3 would
+# hit __builtin_trap if exercised.
+[[modules.switch_tables]]
+address = 0x8653F3AC
+register = 11
+labels = [0x8653F46C, 0x8653F720, 0x8653F778, 0x8653F3C0]
+
 [[modules]]
 file_path = "input/bin/filesystem_stdio_360.dll"
 guest_path = 'game:\\bin\\filesystem_stdio_360.dll'
