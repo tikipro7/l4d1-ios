@@ -39,6 +39,14 @@ jobs:
           unzip -q l4d1-staged.zip -d local
           ls local/input
           test -f local/l4d1_manifest.toml && test -d local/templates
+          # The staged zip carries an old manifest snapshot. The public repo
+          # manifest is the source of truth for codegen fixes (setjmp and
+          # manual switch tables), so overwrite the staged copy before
+          # codegen. Without this, manifest commits never reach the IPA.
+          cp l4d1_manifest.toml local/l4d1_manifest.toml
+          cp -R templates/. local/templates/
+          grep -F 'address = 0x84CCCD84' local/l4d1_manifest.toml
+          grep -F 'address = 0x8653F3AC' local/l4d1_manifest.toml
 
       - name: ReXGlue SDK 0.13.1 + codegen (884 files)
         run: |
@@ -46,7 +54,11 @@ jobs:
           unzip -q rexglue.zip -d local/rexglue-sdk
           SDK=$(find local/rexglue-sdk -name rexglue -type f | head -1)
           chmod +x "$SDK"
-          cd local && "$GITHUB_WORKSPACE/$SDK" codegen l4d1_manifest.toml
+          cd local
+          set -o pipefail
+          "$GITHUB_WORKSPACE/$SDK" codegen l4d1_manifest.toml 2>&1 | tee codegen.log
+          grep -F 'Loaded manual switch table at 0x84CCCD84 with 5 labels' codegen.log
+          grep -F 'Loaded manual switch table at 0x8653F3AC with 4 labels' codegen.log
 
       - name: MoltenVK 1.4.2 iOS
         run: |
