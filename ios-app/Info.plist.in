@@ -39,5 +39,7 @@ ${l4d1_icon_info}
         <string>UIInterfaceOrientationLandscapeLeft</string>
         <string>UIInterfaceOrientationLandscapeRight</string>
     </array>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Left 4 Dead usa tu red local Wi-Fi para encontrar partidas system link en otros dispositivos de tu casa. / Left 4 Dead uses your local Wi-Fi network to find system link games on other devices in your home.</string>
 </dict>
 </plist>
